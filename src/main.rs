@@ -11,6 +11,8 @@ use std::ptr;
 // 这份代码依然故意写得接近 C，方便和根目录下的 `student.c` 对照阅读。
 // 但从第 4 章开始，我们会做第一次“小步快跑”式改造：
 // 数据结构和内存管理先保留，输出则从 `printf` 切到 `println!`。
+// 到了第 5 章，我们也会顺手把一部分变量写法改得更 Rust 一些：
+// 例如用解构把字段一次取出、用遮蔽承接类型转换。
 type size_t = usize; // `usize` 是和指针同宽的无符号整数，可对应 C 的 `size_t`。
 
 #[repr(C)] // `#[repr(C)]` 表示按 C 的内存布局排布结构体，做 FFI 时几乎是必需的。
@@ -216,6 +218,8 @@ unsafe fn table_update_student(
         return 0;
     }
 
+    let idx = idx as usize;
+
     let name_copy: *mut c_char;
     unsafe {
         name_copy = cstr_dup(new_name);
@@ -227,7 +231,7 @@ unsafe fn table_update_student(
     }
 
     unsafe {
-        let p = (*t).arr.add(idx as usize);
+        let p = (*t).arr.add(idx);
         free((*p).name as *mut c_void);
         (*p).name = name_copy;
         (*p).score = new_score;
@@ -247,13 +251,14 @@ unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
         return 0;
     }
 
-    let idx_usize = idx as usize;
+    // 同名遮蔽：检查通过后，把 `isize` 下标转换成真正用于索引的 `usize`。
+    let idx = idx as usize;
 
     unsafe {
-        free((*(*t).arr.add(idx_usize)).name as *mut c_void);
+        free((*(*t).arr.add(idx)).name as *mut c_void);
     }
 
-    let mut i = idx_usize;
+    let mut i = idx;
     unsafe {
         while i + 1 < (*t).len {
             let current = (*t).arr.add(i);
@@ -273,15 +278,10 @@ unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
 }
 
 unsafe fn print_student(p: *const Student) {
-    //println! 不认识char*,你需要把它转换成字符串。
-    let name= unsafe {
-        //暂时不需要管这个函数的实现
-        cstr_to_string((*p).name)
-    };
-    //这里对指针解引用
-        let id=unsafe{(*p).id};  
-        let score= unsafe{(*p).score};  
-    //println本身不需要unsafe
+    // 用元组解构一次把字段取出来；这里先拿到的 `name` 仍然是 C 风格的 `char *`。
+    let (id, name, score) = unsafe { ((*p).id, (*p).name, (*p).score) };
+    // 同名遮蔽：把 `name` 从裸指针转换成 Rust 字符串，后面的打印逻辑就更直观了。
+    let name = unsafe { cstr_to_string(name) };
     println!("id={:<4} name={:<12} score={}", id, name, score);
 }
 
@@ -316,26 +316,28 @@ unsafe fn table_find_and_print(t: *mut StudentTable, id: c_int) {
         return;
     }
 
+    let idx = idx as usize;
+
     unsafe {
-        print_student((*t).arr.add(idx as usize));
+        print_student((*t).arr.add(idx));
     }
 }
 
 unsafe extern "C" fn student_cmp_score(a: *const c_void, b: *const c_void) -> c_int {
     unsafe {
-        let pa = a as *const Student;
-        let pb = b as *const Student;
+        let (id_a, score_a) = ((*(a as *const Student)).id, (*(a as *const Student)).score);
+        let (id_b, score_b) = ((*(b as *const Student)).id, (*(b as *const Student)).score);
 
-        if (*pa).score > (*pb).score {
+        if score_a > score_b {
             return -1;
         }
-        if (*pa).score < (*pb).score {
+        if score_a < score_b {
             return 1;
         }
-        if (*pa).id < (*pb).id {
+        if id_a < id_b {
             return -1;
         }
-        if (*pa).id > (*pb).id {
+        if id_a > id_b {
             return 1;
         }
     }
