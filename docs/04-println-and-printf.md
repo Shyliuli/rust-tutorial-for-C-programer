@@ -22,7 +22,7 @@ fn main() {
 }
 ```
 
-这段代码你在上一章已经跑过了。现在我们正式认识它。
+这段代码你在 Hello World 里已经跑过了。现在我们正式认识它。
 
 这里的 `println!` 可以先理解成：
 
@@ -39,10 +39,6 @@ printf("Hello, world!\n");
 - `printf` 需要你自己写 `\n`
 - `println!` 默认就会换行
 
-这看起来只是省了两个字符，但背后其实是两个语言风格的区别：
-
-- C 更像是在给你一把非常原始的工具，做什么都自己控制
-- Rust 更愿意把高频、合理、常见的用法直接做成默认行为
 
 ## 它为什么叫 `println!`，后面还带个 `!`
 
@@ -62,13 +58,13 @@ printf("Hello, world!\n");
 
 先看一组最直观的对应关系：
 
-| C | Rust |
-| --- | --- |
-| `printf("hello\n");` | `println!("hello");` |
-| `printf("%d\n", score);` | `println!("{}", score);` |
+| C                                   | Rust                                |
+| ----------------------------------- | ----------------------------------- |
+| `printf("hello\n");`              | `println!("hello");`              |
+| `printf("%d\n", score);`          | `println!("{}", score);`          |
 | `printf("%s %d\n", name, score);` | `println!("{} {}", name, score);` |
-| `printf("id=%04d\n", id);` | `println!("id={:04}", id);` |
-| `printf("%.1f\n", avg);` | `println!("{:.1}", avg);` |
+| `printf("id=%04d\n", id);`        | `println!("id={:04}", id);`       |
+| `printf("%.1f\n", avg);`          | `println!("{:.1}", avg);`         |
 
 如果只看表面，你可以先得出一个非常实用的结论：
 
@@ -223,6 +219,8 @@ println!("{:.1}", 89.5);
 
 Rust 不是简单地“按字节打印”，而是会根据类型本身支持的格式化能力来决定能不能输出、该怎么输出。
 
+是的，通过后续的学习，你甚至可以让自己的 `Student` 类型直接被输出。
+
 初学阶段你先记住结论就行：
 
 - 常见基础类型一般都能直接用 `{}`
@@ -231,51 +229,86 @@ Rust 不是简单地“按字节打印”，而是会根据类型本身支持的
 
 这种体验和 C 的“先打印了再说”很不一样。
 
-## 我们把 `main.rs` 改成更 Rust 的样子
+## 让我们在第 3 章的基础上改 `main.rs`
 
 前一章里，我们的 [`src/main.rs`](../src/main.rs) 故意写得很像 C，用来建立桥梁。
 
-这一章开始，我们先做一个很小但非常关键的转向：**不再用 C 风格的 `printf` 思维来理解输出，而是直接使用 Rust 的 `println!`。**
+这一章开始，我们先做一个很小但非常关键的转向：**不推翻第 3 章那份学生表示例，只替换其中的输出方式，把 `printf` 改成 `println!`。**
 
-当前版本的 `main.rs` 变成了这样：
+也就是说，这一章并不是重写整个程序，而是做一次非常典型的“局部 Rust 化”：
+
+- `Student` 和 `StudentTable` 这些 C 风格结构先保留
+- `malloc/realloc/free` 先保留
+- `qsort` 先保留
+- 但终端输出从 `printf` 切换成 `println!`
+
+这种改法更符合我们这一套教程的节奏，因为它不是一下子把读者扔到完全陌生的 Rust 世界，而是在原有程序上，一步一步替换掉 C 味最重的部分。
+
+例如，原来在 `run_demo` 里，我们是这样写的：
 
 ```rust
-fn main() {
-    let language = "Rust";
-    let chapter = 4;
-    let learner = "Ada";
-    let score = 95;
-    let average = 89.5;
+printf(c"-- initial --\n".as_ptr());
+table_list_all(t);
 
-    println!("Hello, world!");
-    println!("欢迎来到 {language} 编程世界！");
-    println!("现在进入第 {chapter} 章：认识 println!");
+printf(c"\n-- find 1002 --\n".as_ptr());
+table_find_and_print(t, 1002);
+```
 
-    println!();
-    println!("学生信息：");
-    println!("name = {learner}, score = {score}");
+现在改成：
 
-    println!();
-    println!("格式化示例：");
-    println!("默认输出: score = {score}");
-    println!("右对齐:   score = {:>6}", score);
-    println!("补零输出: score = {:0>6}", score);
-    println!("保留一位小数: average = {:.1}", average);
+```rust
+println!("-- initial --");
+table_list_all(t);
 
-    println!();
-    println!("在 Rust 中，println! 会自动换行。");
-}
+println!();
+println!("-- find 1002 --");
+table_find_and_print(t, 1002);
+```
+
+差别看起来不大，但意义非常明确：
+
+- 不再手写 `\n`
+- 不再调用 C 的可变参数函数
+- 不再为了打印文字去走 FFI
+- 输出这件事，正式切回 Rust 标准库
+
+再看 `print_student` 这个函数。
+
+原来它依赖 `printf` 的格式化能力：
+
+```rust
+printf(
+    c"id=%-4d name=%-12s score=%d\n".as_ptr(),
+    (*p).id,
+    (*p).name,
+    (*p).score,
+);
+```
+
+现在我们改成先把 `char *` 转成 Rust 可以显示的字符串，再用 `println!` 输出：
+
+```rust
+let (id, score, name) = unsafe {
+    let name = CStr::from_ptr((*p).name).to_string_lossy().into_owned();
+    ((*p).id, (*p).score, name)
+};
+
+println!("id={:<4} name={:<12} score={}", id, name, score);
 ```
 
 这份代码的教学目的很明确：
 
-- 先把 `println!` 用顺
-- 先习惯 `{}` 这一套格式化方式
-- 先摆脱 `%d/%s/%f` 的思维惯性
+- 让你看到 `printf("%d %s ...")` 可以怎样平滑迁移到 Rust
+- 让你开始习惯 `{}`、`{:<4}`、`{:.2}` 这一套格式化方式
+- 让你看到“即使程序主体还很像 C，输出也可以先切回 Rust”
 
-注意，这一章我们仍然没有展开讲变量、所有权、结构体、函数参数这些更深的内容，因为现在还没到那个密度。
+你还会注意到一个很有代表性的细节：`name` 字段目前依然是 `*mut c_char`，所以我们不能像后面那样直接打印 Rust 的 `String`，而是要先用 `CStr::from_ptr` 把它转过来。
 
-先把最常用、最直观的输出掌握住，后面再继续加难度，学习体验会好很多。
+这恰恰说明了本章的定位非常准确：
+
+**我们不是一下子把所有 C 痕迹都删掉，而是在保留现有数据结构的前提下，先把“输出层”切到 Rust。**
+
+这一步很小，但方向非常正。
 
 ## 本章你最该记住什么
 
@@ -285,7 +318,7 @@ fn main() {
 - Rust 不再用 `%d/%s/%f`，而是统一改用 `{}` 风格
 - `println!` 会在编译阶段检查格式和参数是否匹配
 - 正常使用 `println!` 不需要 `unsafe`
-- 对 C 程序员来说，可以先把它理解成“更安全、更现代的 `printf`”
+- 在迁移 C 风格程序时，可以先从“输出”这种低风险、强反馈的部分开始 Rust 化
 
 如果你已经开始觉得 `println!("name = {name}, score = {score}")` 比 `printf("name = %s, score = %d\n", name, score);` 更顺眼，那么很好，Rust 的味道已经开始出来了。
 
