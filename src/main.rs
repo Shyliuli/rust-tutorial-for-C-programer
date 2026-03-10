@@ -14,6 +14,10 @@ use std::cmp::Ordering;
 // 第 10 章则开始把注意力转到流程控制本身：
 // `if/else` 负责做条件分支，`while`/`for`/`loop` 负责不同风格的循环，
 // `match` 则让“按模式分情况处理”写得更直接。
+// 第 11 章则继续收紧“失败时怎么办”这件事：
+// 找得到还是找不到，用 `Option<T>`；
+// 成功还是失败，用 `Result<T, E>`；
+// 而 `E` 本身也可以是带数据的枚举，把错误信息写进类型里。
 
 struct Student {
     id: i32,
@@ -31,39 +35,84 @@ enum ScoreLevel {
     Fail,
 }
 
+enum StudentError {
+    DuplicateId(i32),
+    NotFound(i32),
+    InvalidScore(i32),
+    EmptyName,
+}
+
 fn table_as_slice(t: &StudentTable) -> &[Student] {
     t.students.as_slice()
 }
 
-// 这里继续保留 `isize`，是为了和前面几章的“找不到返回 -1”保持连贯。
-fn table_find_index_by_id(t: &StudentTable, id: i32) -> isize {
+fn student_error_message(err: &StudentError) -> String {
+    match err {
+        StudentError::DuplicateId(id) => format!("add failed: id already exists: {}", id),
+        StudentError::NotFound(id) => format!("id not found: {}", id),
+        StudentError::InvalidScore(score) => {
+            format!("invalid score: {}, score must be in 0..=100", score)
+        }
+        StudentError::EmptyName => "name cannot be empty".to_string(),
+    }
+}
+
+fn print_student_error(err: &StudentError) {
+    println!("{}", student_error_message(err));
+}
+
+fn table_find_index_by_id(t: &StudentTable, id: i32) -> Option<usize> {
     let students = table_as_slice(t);
     let mut i = 0;
 
     while i < students.len() {
         if students[i].id == id {
-            return i as isize;
+            return Some(i);
         }
         i += 1;
     }
 
-    -1
+    None
 }
+
+fn table_find_student(t: &StudentTable, id: i32) -> Option<&Student> {
+    match table_find_index_by_id(t, id) {
+        Some(idx) => Some(&t.students[idx]),
+        None => None,
+    }
+}
+
 fn table_next_available_id(t: &StudentTable, start: i32) -> i32 {
     let mut id = start;
 
     loop {
-        if table_find_index_by_id(t, id) < 0 {
+        if table_find_index_by_id(t, id).is_none() {
             break id;
         }
         id += 1;
     }
 }
 
-fn table_add_student(t: &mut StudentTable, id: i32, name: &str, score: i32) -> bool {
-    if table_find_index_by_id(t, id) >= 0 {
-        println!("add failed: id already exists: {}", id);
-        return false;
+fn validate_student_input(name: &str, score: i32) -> Result<(), StudentError> {
+    if name.trim().is_empty() {
+        return Err(StudentError::EmptyName);
+    }
+    if !(0..=100).contains(&score) {
+        return Err(StudentError::InvalidScore(score));
+    }
+
+    Ok(())
+}
+
+fn table_add_student(
+    t: &mut StudentTable,
+    id: i32,
+    name: &str,
+    score: i32,
+) -> Result<(), StudentError> {
+    validate_student_input(name, score)?;
+    if table_find_index_by_id(t, id).is_some() {
+        return Err(StudentError::DuplicateId(id));
     }
 
     t.students.push(Student {
@@ -71,32 +120,36 @@ fn table_add_student(t: &mut StudentTable, id: i32, name: &str, score: i32) -> b
         name: name.to_string(),
         score,
     });
-    true
+    Ok(())
 }
 
-fn table_update_student(t: &mut StudentTable, id: i32, new_name: &str, new_score: i32) -> bool {
-    let idx = table_find_index_by_id(t, id);
-    if idx < 0 {
-        println!("update failed: id not found: {}", id);
-        return false;
-    }
+fn table_update_student(
+    t: &mut StudentTable,
+    id: i32,
+    new_name: &str,
+    new_score: i32,
+) -> Result<(), StudentError> {
+    validate_student_input(new_name, new_score)?;
 
-    let idx = idx as usize;
-    let student = &mut t.students[idx];
-    student.name = new_name.to_string();
-    student.score = new_score;
-    true
+    match table_find_index_by_id(t, id) {
+        Some(idx) => {
+            let student = &mut t.students[idx];
+            student.name = new_name.to_string();
+            student.score = new_score;
+            Ok(())
+        }
+        None => Err(StudentError::NotFound(id)),
+    }
 }
 
-fn table_delete_student(t: &mut StudentTable, id: i32) -> bool {
-    let idx = table_find_index_by_id(t, id);
-    if idx < 0 {
-        println!("delete failed: id not found: {}", id);
-        return false;
+fn table_delete_student(t: &mut StudentTable, id: i32) -> Result<(), StudentError> {
+    match table_find_index_by_id(t, id) {
+        Some(idx) => {
+            t.students.remove(idx);
+            Ok(())
+        }
+        None => Err(StudentError::NotFound(id)),
     }
-
-    t.students.remove(idx as usize);
-    true
 }
 
 fn print_student(p: &Student) {
@@ -113,14 +166,13 @@ fn table_list_all(t: &StudentTable) {
     }
 }
 
-fn table_find_and_print(t: &StudentTable, id: i32) {
-    let idx = table_find_index_by_id(t, id);
-    if idx < 0 {
-        println!("id not found: {}", id);
-        return;
+fn table_find_and_print(t: &StudentTable, id: i32) -> Result<(), StudentError> {
+    if let Some(student) = table_find_student(t, id) {
+        print_student(student);
+        Ok(())
+    } else {
+        Err(StudentError::NotFound(id))
     }
-
-    print_student(&t.students[idx as usize]);
 }
 
 fn score_level(score: i32) -> ScoreLevel {
@@ -258,30 +310,27 @@ fn print_student_summaries(items: &[(i32, String, i32, ScoreLevel)]) {
     }
 }
 
-fn seed_sample(t: &mut StudentTable) -> bool {
-    if !table_add_student(t, 1001, "Ada", 92) {
-        return false;
-    }
-    if !table_add_student(t, 1002, "Bob", 75) {
-        return false;
-    }
-    if !table_add_student(t, 1003, "Cindy", 58) {
-        return false;
-    }
-    if !table_add_student(t, 1004, "David", 81) {
-        return false;
-    }
-
-    true
+fn seed_sample(t: &mut StudentTable) -> Result<(), StudentError> {
+    table_add_student(t, 1001, "Ada", 92)?;
+    table_add_student(t, 1002, "Bob", 75)?;
+    table_add_student(t, 1003, "Cindy", 58)?;
+    table_add_student(t, 1004, "David", 81)?;
+    Ok(())
 }
 
-fn run_demo(t: &mut StudentTable) -> bool {
+fn run_demo(t: &mut StudentTable) -> Result<(), StudentError> {
     println!("-- initial --");
     table_list_all(t);
 
     println!();
     println!("-- find 1002 --");
-    table_find_and_print(t, 1002);
+    table_find_and_print(t, 1002)?;
+
+    println!();
+    println!("-- find 9999 --");
+    if let Err(err) = table_find_and_print(t, 9999) {
+        print_student_error(&err);
+    }
 
     println!();
     println!("-- next available id from 1001 --");
@@ -290,24 +339,30 @@ fn run_demo(t: &mut StudentTable) -> bool {
 
     println!();
     println!("-- add 1005 Eric 88 --");
-    if !table_add_student(t, 1005, "Eric", 88) {
-        return false;
-    }
+    table_add_student(t, 1005, "Eric", 88)?;
     table_list_all(t);
 
     println!();
     println!("-- update 1002 Bobby 95 --");
-    if !table_update_student(t, 1002, "Bobby", 95) {
-        return false;
-    }
+    table_update_student(t, 1002, "Bobby", 95)?;
     table_list_all(t);
 
     println!();
     println!("-- delete 1003 --");
-    if !table_delete_student(t, 1003) {
-        return false;
-    }
+    table_delete_student(t, 1003)?;
     table_list_all(t);
+
+    println!();
+    println!("-- add invalid student --");
+    if let Err(err) = table_add_student(t, 1006, "", 120) {
+        print_student_error(&err);
+    }
+
+    println!();
+    println!("-- add invalid score --");
+    if let Err(err) = table_add_student(t, 1006, "Frank", 120) {
+        print_student_error(&err);
+    }
 
     println!();
     println!("-- sort by score --");
@@ -323,7 +378,7 @@ fn run_demo(t: &mut StudentTable) -> bool {
     println!("-- stats --");
     table_print_stats(t);
 
-    true
+    Ok(())
 }
 
 fn main() {
@@ -331,7 +386,12 @@ fn main() {
         students: Vec::new(),
     };
 
-    if seed_sample(&mut table) {
-        let _ = run_demo(&mut table);
+    if let Err(err) = seed_sample(&mut table) {
+        print_student_error(&err);
+        return;
+    }
+
+    if let Err(err) = run_demo(&mut table) {
+        print_student_error(&err);
     }
 }
