@@ -8,9 +8,9 @@ use std::ptr;
 // `#![allow(...)]` 是作用于整个文件的属性。
 // 这里保留 `size_t` 这样的 C 风格名字，所以关闭对应的命名警告。
 //
-// 这份代码故意写得接近 C，方便和根目录下的 `student.c` 对照阅读。
-// 第 4 章开始，我们先做一件小而重要的事情：
-// 保留这份 C 风格数据结构和内存管理，但把输出从 `printf` 改成 `println!`。
+// 这份代码依然故意写得接近 C，方便和根目录下的 `student.c` 对照阅读。
+// 但从第 4 章开始，我们会做第一次“小步快跑”式改造：
+// 数据结构和内存管理先保留，输出则从 `printf` 切到 `println!`。
 type size_t = usize; // `usize` 是和指针同宽的无符号整数，可对应 C 的 `size_t`。
 
 #[repr(C)] // `#[repr(C)]` 表示按 C 的内存布局排布结构体，做 FFI 时几乎是必需的。
@@ -28,7 +28,7 @@ struct StudentTable {
 }
 
 // `extern "C"` 表示这些函数按 C 的调用约定工作。
-// 现在我们不再调用 `printf`，但仍然保留 C 风格的内存管理和 `qsort`。
+// 这里已经不再调用 `printf`，但仍然保留 C 风格的内存管理和 `qsort`。
 unsafe extern "C" {
     fn malloc(size: size_t) -> *mut c_void;
     fn realloc(ptr: *mut c_void, size: size_t) -> *mut c_void;
@@ -63,6 +63,12 @@ unsafe fn cstr_dup(src: *const c_char) -> *mut c_char {
     }
 
     dst
+}
+
+unsafe fn cstr_to_string(ptr: *const c_char) -> String {
+    // `CStr::from_ptr` 会把 C 风格的字符串转换成 Rust 的字符串。
+    // 你先不需要管这是怎么实现的
+    unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
 }
 
 unsafe fn table_free_all(t: *mut StudentTable) {
@@ -267,11 +273,15 @@ unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
 }
 
 unsafe fn print_student(p: *const Student) {
-    let (id, score, name) = unsafe {
-        let name = CStr::from_ptr((*p).name).to_string_lossy().into_owned();
-        ((*p).id, (*p).score, name)
+    //println! 不认识char*,你需要把它转换成字符串。
+    let name= unsafe {
+        //暂时不需要管这个函数的实现
+        cstr_to_string((*p).name)
     };
-
+    //这里对指针解引用
+        let id=unsafe{(*p).id};  
+        let score= unsafe{(*p).score};  
+    //println本身不需要unsafe
     println!("id={:<4} name={:<12} score={}", id, name, score);
 }
 
