@@ -13,13 +13,16 @@ use std::ptr;
 // 数据结构和内存管理先保留，输出则从 `printf` 切到 `println!`。
 // 到了第 5 章，我们也会顺手把一部分变量写法改得更 Rust 一些：
 // 例如用解构把字段一次取出、用遮蔽承接类型转换。
+// 第 6 章则会顺手认识这里反复出现的基本类型，并做一点小改造：
+// 比如内部业务字段改用 `i32`，长度和下标继续使用 `usize`，
+// 而“成功/失败”这种状态则改用 `bool`。
 type size_t = usize; // `usize` 是和指针同宽的无符号整数，可对应 C 的 `size_t`。
 
 #[repr(C)] // `#[repr(C)]` 表示按 C 的内存布局排布结构体，做 FFI 时几乎是必需的。
 struct Student {
-    id: c_int,
+    id: i32,
     name: *mut c_char, // `*mut T` 是可变裸指针，最接近 C 里的 `T *`。
-    score: c_int,
+    score: i32,
 }
 
 #[repr(C)]
@@ -99,7 +102,7 @@ unsafe fn table_free_all(t: *mut StudentTable) {
     }
 }
 
-unsafe fn table_reserve_one_more(t: *mut StudentTable) -> c_int {
+unsafe fn table_reserve_one_more(t: *mut StudentTable) -> bool {
     let len: size_t;
     let cap: size_t;
 
@@ -109,7 +112,7 @@ unsafe fn table_reserve_one_more(t: *mut StudentTable) -> c_int {
     }
 
     if len < cap {
-        return 1;
+        return true;
     }
 
     let new_cap: size_t;
@@ -128,7 +131,7 @@ unsafe fn table_reserve_one_more(t: *mut StudentTable) -> c_int {
 
     if new_arr.is_null() {
         println!("realloc failed");
-        return 0;
+        return false;
     }
 
     unsafe {
@@ -136,10 +139,11 @@ unsafe fn table_reserve_one_more(t: *mut StudentTable) -> c_int {
         (*t).cap = new_cap;
     }
 
-    1
+    true
 }
 
-unsafe fn table_find_index_by_id(t: *mut StudentTable, id: c_int) -> isize {
+// 这里返回 `isize`，是因为当前仍沿用 C 风格的约定：找不到时返回 `-1`。
+unsafe fn table_find_index_by_id(t: *mut StudentTable, id: i32) -> isize {
     let mut i: size_t = 0;
     let len: size_t;
     let arr: *mut Student;
@@ -163,14 +167,14 @@ unsafe fn table_find_index_by_id(t: *mut StudentTable, id: c_int) -> isize {
 
 unsafe fn table_add_student(
     t: *mut StudentTable,
-    id: c_int,
+    id: i32,
     name: *const c_char,
-    score: c_int,
-) -> c_int {
+    score: i32,
+) -> bool {
     unsafe {
         if table_find_index_by_id(t, id) >= 0 {
             println!("add failed: id already exists: {}", id);
-            return 0;
+            return false;
         }
     }
 
@@ -181,13 +185,13 @@ unsafe fn table_add_student(
 
     if name_copy.is_null() {
         println!("malloc failed");
-        return 0;
+        return false;
     }
 
     unsafe {
-        if table_reserve_one_more(t) == 0 {
+        if !table_reserve_one_more(t) {
             free(name_copy as *mut c_void);
-            return 0;
+            return false;
         }
     }
 
@@ -199,15 +203,15 @@ unsafe fn table_add_student(
         (*t).len += 1;
     }
 
-    1
+    true
 }
 
 unsafe fn table_update_student(
     t: *mut StudentTable,
-    id: c_int,
+    id: i32,
     new_name: *const c_char,
-    new_score: c_int,
-) -> c_int {
+    new_score: i32,
+) -> bool {
     let idx: isize;
     unsafe {
         idx = table_find_index_by_id(t, id);
@@ -215,7 +219,7 @@ unsafe fn table_update_student(
 
     if idx < 0 {
         println!("update failed: id not found: {}", id);
-        return 0;
+        return false;
     }
 
     let idx = idx as usize;
@@ -227,7 +231,7 @@ unsafe fn table_update_student(
 
     if name_copy.is_null() {
         println!("malloc failed");
-        return 0;
+        return false;
     }
 
     unsafe {
@@ -237,10 +241,10 @@ unsafe fn table_update_student(
         (*p).score = new_score;
     }
 
-    1
+    true
 }
 
-unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
+unsafe fn table_delete_student(t: *mut StudentTable, id: i32) -> bool {
     let idx: isize;
     unsafe {
         idx = table_find_index_by_id(t, id);
@@ -248,7 +252,7 @@ unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
 
     if idx < 0 {
         println!("delete failed: id not found: {}", id);
-        return 0;
+        return false;
     }
 
     // 同名遮蔽：检查通过后，把 `isize` 下标转换成真正用于索引的 `usize`。
@@ -274,7 +278,7 @@ unsafe fn table_delete_student(t: *mut StudentTable, id: c_int) -> c_int {
         (*t).len -= 1;
     }
 
-    1
+    true
 }
 
 unsafe fn print_student(p: *const Student) {
@@ -305,7 +309,7 @@ unsafe fn table_list_all(t: *mut StudentTable) {
     }
 }
 
-unsafe fn table_find_and_print(t: *mut StudentTable, id: c_int) {
+unsafe fn table_find_and_print(t: *mut StudentTable, id: i32) {
     let idx: isize;
     unsafe {
         idx = table_find_index_by_id(t, id);
@@ -367,10 +371,10 @@ unsafe fn table_print_stats(t: *mut StudentTable) {
     }
 
     let mut i: size_t = 0;
-    let mut sum: c_int = 0;
-    let mut best: c_int;
-    let mut worst: c_int;
-    let mut pass_count: c_int = 0;
+    let mut sum: i32 = 0;
+    let mut best: i32;
+    let mut worst: i32;
+    let mut pass_count: i32 = 0;
 
     unsafe {
         best = (*(*t).arr.add(0)).score;
@@ -392,6 +396,7 @@ unsafe fn table_print_stats(t: *mut StudentTable) {
         }
 
         println!("count      = {}", (*t).len);
+        // 平均值需要浮点除法，所以把整数显式转换成 `f64`。
         println!("average    = {:.2}", sum as f64 / (*t).len as f64);
         println!("best       = {}", best);
         println!("worst      = {}", worst);
@@ -399,26 +404,26 @@ unsafe fn table_print_stats(t: *mut StudentTable) {
     }
 }
 
-unsafe fn seed_sample(t: *mut StudentTable) -> c_int {
+unsafe fn seed_sample(t: *mut StudentTable) -> bool {
     unsafe {
-        if table_add_student(t, 1001, c"Ada".as_ptr(), 92) == 0 {
-            return 0;
+        if !table_add_student(t, 1001, c"Ada".as_ptr(), 92) {
+            return false;
         }
-        if table_add_student(t, 1002, c"Bob".as_ptr(), 75) == 0 {
-            return 0;
+        if !table_add_student(t, 1002, c"Bob".as_ptr(), 75) {
+            return false;
         }
-        if table_add_student(t, 1003, c"Cindy".as_ptr(), 58) == 0 {
-            return 0;
+        if !table_add_student(t, 1003, c"Cindy".as_ptr(), 58) {
+            return false;
         }
-        if table_add_student(t, 1004, c"David".as_ptr(), 81) == 0 {
-            return 0;
+        if !table_add_student(t, 1004, c"David".as_ptr(), 81) {
+            return false;
         }
     }
 
-    1
+    true
 }
 
-unsafe fn run_demo(t: *mut StudentTable) -> c_int {
+unsafe fn run_demo(t: *mut StudentTable) -> bool {
     println!("-- initial --");
     unsafe {
         table_list_all(t);
@@ -433,8 +438,8 @@ unsafe fn run_demo(t: *mut StudentTable) -> c_int {
     println!();
     println!("-- add 1005 Eric 88 --");
     unsafe {
-        if table_add_student(t, 1005, c"Eric".as_ptr(), 88) == 0 {
-            return 0;
+        if !table_add_student(t, 1005, c"Eric".as_ptr(), 88) {
+            return false;
         }
         table_list_all(t);
     }
@@ -442,8 +447,8 @@ unsafe fn run_demo(t: *mut StudentTable) -> c_int {
     println!();
     println!("-- update 1002 Bobby 95 --");
     unsafe {
-        if table_update_student(t, 1002, c"Bobby".as_ptr(), 95) == 0 {
-            return 0;
+        if !table_update_student(t, 1002, c"Bobby".as_ptr(), 95) {
+            return false;
         }
         table_list_all(t);
     }
@@ -451,8 +456,8 @@ unsafe fn run_demo(t: *mut StudentTable) -> c_int {
     println!();
     println!("-- delete 1003 --");
     unsafe {
-        if table_delete_student(t, 1003) == 0 {
-            return 0;
+        if !table_delete_student(t, 1003) {
+            return false;
         }
         table_list_all(t);
     }
@@ -470,7 +475,7 @@ unsafe fn run_demo(t: *mut StudentTable) -> c_int {
         table_print_stats(t);
     }
 
-    1
+    true
 }
 
 fn main() {
@@ -484,8 +489,8 @@ fn main() {
     unsafe {
         // `&mut table` 是“可变引用”，可以先把它理解成“临时借来改一改”。
         // 当函数参数需要 `*mut StudentTable` 时，Rust 会自动把它转换成裸指针。
-        if seed_sample(&mut table) != 0 {
-            run_demo(&mut table);
+        if seed_sample(&mut table) {
+            let _ = run_demo(&mut table);
         }
         table_free_all(&mut table);
     }
