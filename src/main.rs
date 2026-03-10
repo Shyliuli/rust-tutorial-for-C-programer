@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::fmt;
 
 // 这份代码一开始故意写得很接近 C，方便和根目录下的 `student.c` 对照阅读。
 // 但从第 4 章开始，我们会做一次次小步改造：
@@ -6,33 +7,46 @@ use std::cmp::Ordering;
 // 第 5 章开始用更自然的绑定、解构和遮蔽；
 // 第 6 章把内部整数和布尔类型改得更 Rust 一些；
 // 第 7 章把主要接口收紧成 `&T` / `&mut T`；
-// 第 8 章把“连续一段 Student”借成切片 `&[Student]`；
+// 第 8 章把”连续一段 Student”借成切片 `&[Student]`；
 // 第 9 章则终于把底层动态数组也换掉：
 // 不再手写 `arr + len + cap`，而是直接使用 `Vec<Student>`；
 // 学生姓名也不再保存成 C 字符串，而是改成 Rust 的 `String`；
 // 对外接口则优先接收 `&str`，在需要保存时再转换成 `String`。
 // 第 10 章则开始把注意力转到流程控制本身：
 // `if/else` 负责做条件分支，`while`/`for`/`loop` 负责不同风格的循环，
-// `match` 则让“按模式分情况处理”写得更直接。
-// 第 11 章则继续收紧“失败时怎么办”这件事：
+// `match` 则让”按模式分情况处理”写得更直接。
+// 第 11 章则继续收紧”失败时怎么办”这件事：
 // 找得到还是找不到，用 `Option<T>`；
 // 成功还是失败，用 `Result<T, E>`；
 // 而 `E` 本身也可以是带数据的枚举，把错误信息写进类型里。
 // 第 12 章则继续改造程序的组织方式：
-// 不再把 `Student` / `StudentTable` 仅仅当成“装字段的袋子”，
+// 不再把 `Student` / `StudentTable` 仅仅当成”装字段的袋子”，
 // 而是开始用 `impl` 把和它们强相关的行为收回类型自己身上，
-// 让代码从“一堆自由函数”继续往“数据和行为放在一起”的方向靠拢。
+// 让代码从”一堆自由函数”继续往”数据和行为放在一起”的方向靠拢。
+// 第 13 章则引入泛型和 Trait：
+// 定义 `Printable` trait 统一打印接口；
+// 为类型实现标准 trait（Debug、Clone、Display）；
+// 为 `Student` 实现 `PartialOrd` 和 `PartialEq`，让排序和比较更自然；
+// 用泛型函数 `print_all` 替代重复的打印逻辑。
 
+// 定义 Printable trait：统一打印接口
+trait Printable {
+    fn print(&self);
+}
+
+#[derive(Debug, Clone)]
 struct Student {
     id: i32,
     name: String,
     score: i32,
 }
 
+#[derive(Debug, Clone)]
 struct StudentTable {
     students: Vec<Student>,
 }
 
+#[derive(Debug, Clone)]
 struct StudentSummary {
     id: i32,
     name: String,
@@ -40,6 +54,7 @@ struct StudentSummary {
     level: ScoreLevel,
 }
 
+#[derive(Debug, Clone)]
 struct TableStats {
     count: usize,
     average: f64,
@@ -51,12 +66,14 @@ struct TableStats {
     fail_count: i32,
 }
 
+#[derive(Debug, Clone)]
 enum ScoreLevel {
     Excellent,
     Pass,
     Fail,
 }
 
+#[derive(Debug, Clone)]
 enum StudentError {
     DuplicateId(i32),
     NotFound(i32),
@@ -93,9 +110,19 @@ impl StudentError {
             Self::EmptyName => "name cannot be empty".to_string(),
         }
     }
+}
 
+// 为 StudentError 实现 Display trait
+impl fmt::Display for StudentError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.message())
+    }
+}
+
+// 为 StudentError 实现 Printable trait
+impl Printable for StudentError {
     fn print(&self) {
-        println!("{}", self.message());
+        println!("{}", self);
     }
 }
 
@@ -134,29 +161,39 @@ impl Student {
     fn summary(&self) -> StudentSummary {
         StudentSummary::from_student(self)
     }
+}
 
+// 为 Student 实现 Printable trait
+impl Printable for Student {
     fn print(&self) {
         println!(
             "id={:<4} name={:<12} score={}",
             self.id, self.name, self.score
         );
     }
+}
 
+// 为 Student 实现 PartialEq：按 id 判断相等
+impl PartialEq for Student {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+// 为 Student 实现 PartialOrd：按分数降序，分数相同按 id 升序
+impl PartialOrd for Student {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        match other.score.cmp(&self.score) {
+            Ordering::Equal => Some(self.id.cmp(&other.id)),
+            other_order => Some(other_order),
+        }
+    }
+}
+
+impl Student {
+    // 保留 compare_by_score 用于 sort_by
     fn compare_by_score(a: &Self, b: &Self) -> Ordering {
-        if a.score > b.score {
-            return Ordering::Less;
-        }
-        if a.score < b.score {
-            return Ordering::Greater;
-        }
-        if a.id < b.id {
-            return Ordering::Less;
-        }
-        if a.id > b.id {
-            return Ordering::Greater;
-        }
-
-        Ordering::Equal
+        a.partial_cmp(b).unwrap()
     }
 }
 
@@ -169,7 +206,10 @@ impl StudentSummary {
             level: student.level(),
         }
     }
+}
 
+// 为 StudentSummary 实现 Printable trait
+impl Printable for StudentSummary {
     fn print(&self) {
         println!(
             "id={:<4} name={:<12} score={} level={}",
@@ -229,7 +269,10 @@ impl TableStats {
             fail_count,
         })
     }
+}
 
+// 为 TableStats 实现 Printable trait
+impl Printable for TableStats {
     fn print(&self) {
         println!("count      = {}", self.count);
         println!("average    = {:.2}", self.average);
@@ -239,6 +282,13 @@ impl TableStats {
         println!("excellent  = {}", self.excellent_count);
         println!("pass       = {}", self.pass_level_count);
         println!("fail       = {}", self.fail_count);
+    }
+}
+
+// 泛型函数：打印任何实现了 Printable trait 的类型的切片
+fn print_all<T: Printable>(items: &[T]) {
+    for item in items {
+        item.print();
     }
 }
 
@@ -320,9 +370,8 @@ impl StudentTable {
         let students = self.as_slice();
         println!("students: {}", students.len());
 
-        for student in students {
-            student.print();
-        }
+        // 使用泛型函数 print_all
+        print_all(students);
     }
 
     fn find_and_print(&self, id: i32) -> Result<(), StudentError> {
@@ -422,9 +471,8 @@ impl StudentTable {
         println!();
         println!("-- rust summaries --");
         let summaries = self.collect_summaries();
-        for summary in &summaries {
-            summary.print();
-        }
+        // 使用泛型函数 print_all
+        print_all(&summaries);
 
         println!();
         println!("-- stats --");
