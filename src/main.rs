@@ -11,6 +11,9 @@ use std::cmp::Ordering;
 // 不再手写 `arr + len + cap`，而是直接使用 `Vec<Student>`；
 // 学生姓名也不再保存成 C 字符串，而是改成 Rust 的 `String`；
 // 对外接口则优先接收 `&str`，在需要保存时再转换成 `String`。
+// 第 10 章则开始把注意力转到流程控制本身：
+// `if/else` 负责做条件分支，`while`/`for`/`loop` 负责不同风格的循环，
+// `match` 则让“按模式分情况处理”写得更直接。
 
 struct Student {
     id: i32,
@@ -45,6 +48,16 @@ fn table_find_index_by_id(t: &StudentTable, id: i32) -> isize {
     }
 
     -1
+}
+fn table_next_available_id(t: &StudentTable, start: i32) -> i32 {
+    let mut id = start;
+
+    loop {
+        if table_find_index_by_id(t, id) < 0 {
+            break id;
+        }
+        id += 1;
+    }
 }
 
 fn table_add_student(t: &mut StudentTable, id: i32, name: &str, score: i32) -> bool {
@@ -95,10 +108,8 @@ fn table_list_all(t: &StudentTable) {
     let students = table_as_slice(t);
     println!("students: {}", students.len());
 
-    let mut i = 0;
-    while i < students.len() {
-        print_student(&students[i]);
-        i += 1;
+    for student in students {
+        print_student(student);
     }
 }
 
@@ -113,14 +124,11 @@ fn table_find_and_print(t: &StudentTable, id: i32) {
 }
 
 fn score_level(score: i32) -> ScoreLevel {
-    if score >= 85 {
-        return ScoreLevel::Excellent;
+    match score {
+        s if s >= 85 => ScoreLevel::Excellent,
+        s if s >= 60 => ScoreLevel::Pass,
+        _ => ScoreLevel::Fail,
     }
-    if score >= 60 {
-        return ScoreLevel::Pass;
-    }
-
-    ScoreLevel::Fail
 }
 
 fn score_level_name(level: &ScoreLevel) -> &'static str {
@@ -138,11 +146,9 @@ fn student_summary(p: &Student) -> (i32, String, i32, ScoreLevel) {
 fn table_collect_summaries(t: &StudentTable) -> Vec<(i32, String, i32, ScoreLevel)> {
     let students = table_as_slice(t);
     let mut summaries = Vec::new();
-    let mut i = 0;
 
-    while i < students.len() {
-        summaries.push(student_summary(&students[i]));
-        i += 1;
+    for student in students {
+        summaries.push(student_summary(student));
     }
 
     summaries
@@ -182,6 +188,7 @@ fn table_print_stats(t: &StudentTable) {
     println!("best       = {}", best);
     println!("worst      = {}", worst);
     println!("pass_count = {}", pass_count);
+    table_print_level_counts(t);
 }
 
 fn table_stats_tuple(t: &StudentTable) -> (usize, f64, i32, i32, i32) {
@@ -216,11 +223,27 @@ fn table_stats_tuple(t: &StudentTable) -> (usize, f64, i32, i32, i32) {
     )
 }
 
-fn print_student_summaries(items: &[(i32, String, i32, ScoreLevel)]) {
-    let mut i = 0;
+fn table_print_level_counts(t: &StudentTable) {
+    let students = table_as_slice(t);
+    let mut excellent = 0;
+    let mut pass = 0;
+    let mut fail = 0;
 
-    while i < items.len() {
-        let item = &items[i];
+    for student in students {
+        match score_level(student.score) {
+            ScoreLevel::Excellent => excellent += 1,
+            ScoreLevel::Pass => pass += 1,
+            ScoreLevel::Fail => fail += 1,
+        }
+    }
+
+    println!("excellent  = {}", excellent);
+    println!("pass       = {}", pass);
+    println!("fail       = {}", fail);
+}
+
+fn print_student_summaries(items: &[(i32, String, i32, ScoreLevel)]) {
+    for item in items {
         let id = item.0;
         let name = &item.1;
         let score = item.2;
@@ -232,7 +255,6 @@ fn print_student_summaries(items: &[(i32, String, i32, ScoreLevel)]) {
             score,
             score_level_name(level)
         );
-        i += 1;
     }
 }
 
@@ -260,6 +282,11 @@ fn run_demo(t: &mut StudentTable) -> bool {
     println!();
     println!("-- find 1002 --");
     table_find_and_print(t, 1002);
+
+    println!();
+    println!("-- next available id from 1001 --");
+    let next_id = table_next_available_id(t, 1001);
+    println!("next available id = {}", next_id);
 
     println!();
     println!("-- add 1005 Eric 88 --");

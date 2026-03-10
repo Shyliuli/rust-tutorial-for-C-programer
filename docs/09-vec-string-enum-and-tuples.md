@@ -31,6 +31,31 @@ scores.push(75);
 scores.push(58);
 ```
 
+如果你已经知道初始内容，也常常会直接写成：
+
+```rust
+let scores = vec![92, 75, 58];
+```
+
+这里的 `vec!` 不是函数，而是一个宏。你暂时不需要深究“宏”到底是什么，只需要先把它理解成：
+
+**一种更短的 `Vec` 初始化写法。**
+
+也就是说，下面两段代码想表达的事情很接近：
+
+```rust
+let mut scores = Vec::new();
+scores.push(92);
+scores.push(75);
+scores.push(58);
+```
+
+```rust
+let scores = vec![92, 75, 58];
+```
+
+前者更适合你想一步步看清“先创建，再 push”；后者更适合“我一开始就知道里面有哪些元素”。
+
 它和我们前面手写的 `StudentTable` 很像，背后也会涉及容量、扩容、连续内存。
 
 区别在于：
@@ -522,3 +547,71 @@ fn table_collect_summaries(t: &StudentTable) -> Vec<(i32, String, i32, ScoreLeve
 - `enum` 适合表达有限几种状态
 - 元组适合临时打包一组返回值
 - 这一章在 [`src/main.rs`](../src/main.rs) 里的重点，是把底层存储真的切到 `Vec<Student>`，并让 `String` / `&str` 在接口和数据结构里都落地
+
+## 课后作业
+
+建议你新开一个临时项目，例如：
+
+```bash
+cargo new ch09_homework
+```
+
+然后把下面这些小片段分别贴进去，先运行、看报错，再自己修好。
+
+1. 这段代码为什么不能通过编译？把它修好。
+
+```rust
+fn main() {
+    let name = "Ada";
+    print_name(name);
+}
+
+fn print_name(name: String) {
+    println!("{}", name);
+}
+```
+
+2. 这段代码为什么会报错？把它修好，并观察 `Vec` 的长度到底应该怎么取。
+
+```rust
+fn main() {
+    let scores = vec![90, 80, 70];
+    println!("{}", scores.len);
+}
+```
+
+3. 这段代码里，`match` 为什么不完整？把它修好。
+
+```rust
+enum Level {
+    High,
+    Medium,
+    Low,
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::High => "high",
+        Level::Medium => "medium",
+    }
+}
+```
+
+4. 这段代码为什么会报错？把它修好，并观察元组字段该怎么访问。
+
+```rust
+fn main() {
+    let student = ("Ada".to_string(), 92);
+    println!("{}", student.name);
+}
+```
+
+5. 这段代码能不能通过编译？如果不能，应该怎么改？
+
+```rust
+fn main() {
+    let names = vec!["Ada", "Bob", "Cindy"];
+    let first: String = names[0];
+    println!("{}", first);
+}
+```
