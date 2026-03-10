@@ -395,6 +395,168 @@ impl StudentTable {
 - 修改功能时，知道去哪个 `impl` 块找
 - 类型自己负责维护自己的约束（如 `Student::new` 验证输入）
 
+## 回到 `main.rs`：这一章对代码的修改
+
+这一章不是只补一个 `impl` 语法，而是真的把 [`src/main.rs`](../src/main.rs) 的组织方式往前推了一步。
+
+如果说第 9 章的重点是“把底层存储换成 `Vec` 和 `String`”，第 10 章的重点是“让代码按更合适的控制流来写”，那么第 12 章的重点就是：
+
+**让核心类型自己拥有自己的行为。**
+
+具体落地到代码里，主要有这几类变化。
+
+### 1. `Student` 和 `StudentTable` 不再只是装字段
+
+这一章之前，`Student` 和 `StudentTable` 更像被动的数据容器，真正的逻辑大多写在外部函数里。
+
+这一章之后，代码开始变成：
+
+```rust
+impl Student {
+    fn new(id: i32, name: &str, score: i32) -> Result<Self, StudentError> { ... }
+    fn update(&mut self, new_name: &str, new_score: i32) -> Result<(), StudentError> { ... }
+    fn level(&self) -> ScoreLevel { ... }
+    fn summary(&self) -> StudentSummary { ... }
+    fn print(&self) { ... }
+}
+
+impl StudentTable {
+    fn new() -> Self { ... }
+    fn add_student(&mut self, id: i32, name: &str, score: i32) -> Result<(), StudentError> { ... }
+    fn update_student(&mut self, id: i32, new_name: &str, new_score: i32) -> Result<(), StudentError> { ... }
+    fn delete_student(&mut self, id: i32) -> Result<(), StudentError> { ... }
+    fn find_student(&self, id: i32) -> Option<&Student> { ... }
+    fn sort_by_score(&mut self) { ... }
+    fn stats(&self) -> Option<TableStats> { ... }
+}
+```
+
+这意味着：
+
+- 单个学生自己的验证、更新、展示，由 `Student` 负责
+- 整个学生表的增删改查、排序、统计，由 `StudentTable` 负责
+
+也就是说，我们开始真正按“对象的职责”来切代码，而不只是按“函数功能”平铺。
+
+### 2. 原来的自由函数被收进了 `impl`
+
+这一章最直观的改动，就是很多原来写在外面的函数，被迁移成了方法。
+
+例如原先是这种风格：
+
+```rust
+table_add_student(&mut table, 1005, "Eric", 88)?;
+table_update_student(&mut table, 1002, "Bobby", 95)?;
+table_delete_student(&mut table, 1003)?;
+```
+
+现在变成：
+
+```rust
+table.add_student(1005, "Eric", 88)?;
+table.update_student(1002, "Bobby", 95)?;
+table.delete_student(1003)?;
+```
+
+这个变化看起来只是“少写了一个参数”，但本质上是在改变代码的组织方式：
+
+- 旧写法强调“有一个函数，处理一个表”
+- 新写法强调“学生表这个对象，本来就会做这些事”
+
+这就是本章里“更面向对象”的核心落点。
+
+### 3. 构造和校验逻辑被收回到类型内部
+
+以前如果要新增学生，外部函数通常既要负责查重，又要负责数据校验，还要负责真正构造 `Student`。
+
+现在这些职责被拆开了：
+
+- `StudentTable::add_student` 负责集合级约束，比如学号不能重复
+- `Student::new` 负责单个学生对象本身是否合法
+- `Student::update` 负责已有对象被修改时的合法性
+
+这样做以后，代码的边界会清楚很多。
+
+例如：
+
+```rust
+self.students.push(Student::new(id, name, score)?);
+```
+
+这行代码表达得就很准确：
+
+- 表负责决定“能不能放进来”
+- 学生对象负责决定“自己能不能被创建出来”
+
+这种职责切分，比把所有检查都塞进一个大函数里更容易维护。
+
+### 4. 展示结果不再只靠元组
+
+这一章除了把函数改成方法，还新引入了几个更有“对象感”的结构体：
+
+```rust
+struct StudentSummary {
+    id: i32,
+    name: String,
+    score: i32,
+    level: ScoreLevel,
+}
+
+struct TableStats {
+    count: usize,
+    average: f64,
+    best: i32,
+    worst: i32,
+    pass_count: i32,
+    excellent_count: i32,
+    pass_level_count: i32,
+    fail_count: i32,
+}
+```
+
+这两个结构体的作用很重要：
+
+- `StudentSummary` 表示“一个适合展示的学生摘要”
+- `TableStats` 表示“整张表的统计结果”
+
+也就是说，这一章不仅把“行为”收回到了类型身上，也把“有明确含义的结果”收成了独立类型。
+
+这比下面这种元组风格更清楚：
+
+```rust
+(i32, String, i32, ScoreLevel)
+(usize, f64, i32, i32, i32)
+```
+
+因为结构体字段有名字，调用方不需要靠记忆去猜每个位置是什么意思。
+
+### 5. `main` 的调用方式也变得更自然
+
+最后一个很明显的变化，是 `main` 里演示代码的可读性。
+
+现在入口部分已经变成了：
+
+```rust
+let mut table = StudentTable::new();
+
+if let Err(err) = table.seed_sample() {
+    err.print();
+    return;
+}
+
+if let Err(err) = table.run_demo() {
+    err.print();
+}
+```
+
+这段代码比“先构造空结构，再到处调用自由函数”更像一个对象在驱动流程：
+
+- 先创建一个学生表对象
+- 让它自己填充样例数据
+- 再让它自己执行整套演示流程
+
+这也正好说明：`impl` 不只是语法糖，它会直接改变你组织程序入口和业务流程的方式。
+
 ## 小结
 
 **面向对象的核心：**
