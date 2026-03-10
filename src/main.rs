@@ -18,6 +18,8 @@ use std::ptr;
 // 而“成功/失败”这种状态则改用 `bool`。
 // 第 7 章则继续收紧接口：只读时借用 `&T`，需要修改时借用 `&mut T`，
 // 让“谁只是看一眼，谁真的要改数据”直接写进函数签名。
+// 第 8 章则会继续往前走一步：把“连续一段 Student”借成切片 `&[Student]`，
+// 这样查找、遍历、统计时就不必一直手写裸指针。
 type size_t = usize; // `usize` 是和指针同宽的无符号整数，可对应 C 的 `size_t`。
 
 #[repr(C)] // `#[repr(C)]` 表示按 C 的内存布局排布结构体，做 FFI 时几乎是必需的。
@@ -76,6 +78,14 @@ fn cstr_to_string(ptr: *const c_char) -> String {
     unsafe { CStr::from_ptr(ptr).to_string_lossy().into_owned() }
 }
 
+fn table_as_slice(t: &StudentTable) -> &[Student] {
+    if t.len == 0 {
+        return &[];
+    }
+
+    unsafe { std::slice::from_raw_parts(t.arr, t.len) }
+}
+
 fn table_free_all(t: &mut StudentTable) {
     let mut i: size_t = 0;
     let len = t.len;
@@ -131,15 +141,12 @@ fn table_reserve_one_more(t: &mut StudentTable) -> bool {
 
 // 这里返回 `isize`，是因为当前仍沿用 C 风格的约定：找不到时返回 `-1`。
 fn table_find_index_by_id(t: &StudentTable, id: i32) -> isize {
-    let mut i: size_t = 0;
-    let len = t.len;
-    let arr = t.arr;
+    let students = table_as_slice(t);
+    let mut i = 0;
 
-    while i < len {
-        unsafe {
-            if (*arr.add(i)).id == id {
-                return i as isize;
-            }
+    while i < students.len() {
+        if students[i].id == id {
+            return i as isize;
         }
         i += 1;
     }
@@ -242,16 +249,12 @@ fn print_student(p: &Student) {
 }
 
 fn table_list_all(t: &StudentTable) {
-    let len = t.len;
-    let arr = t.arr;
+    let students = table_as_slice(t);
+    println!("students: {}", students.len());
 
-    println!("students: {}", len);
-
-    let mut i: size_t = 0;
-    while i < len {
-        unsafe {
-            print_student(&*arr.add(i));
-        }
+    let mut i = 0;
+    while i < students.len() {
+        print_student(&students[i]);
         i += 1;
     }
 }
@@ -264,9 +267,7 @@ fn table_find_and_print(t: &StudentTable, id: i32) {
     }
 
     let idx = idx as usize;
-    unsafe {
-        print_student(&*t.arr.add(idx));
-    }
+    print_student(&table_as_slice(t)[idx]);
 }
 
 unsafe extern "C" fn student_cmp_score(a: *const c_void, b: *const c_void) -> c_int {
@@ -305,43 +306,39 @@ fn table_sort_by_score(t: &mut StudentTable) {
 }
 
 fn table_print_stats(t: &StudentTable) {
-    if t.len == 0 {
+    let students = table_as_slice(t);
+    if students.is_empty() {
         println!("stats: no students");
         return;
     }
 
-    let mut i: size_t = 0;
     let mut sum: i32 = 0;
-    let mut best: i32;
-    let mut worst: i32;
+    let mut best = students[0].score;
+    let mut worst = students[0].score;
     let mut pass_count: i32 = 0;
 
-    unsafe {
-        best = (*(t.arr.add(0))).score;
-        worst = (*(t.arr.add(0))).score;
-
-        while i < t.len {
-            let score = (*(t.arr.add(i))).score;
-            sum += score;
-            if score > best {
-                best = score;
-            }
-            if score < worst {
-                worst = score;
-            }
-            if score >= 60 {
-                pass_count += 1;
-            }
-            i += 1;
+    let mut i = 0;
+    while i < students.len() {
+        let score = students[i].score;
+        sum += score;
+        if score > best {
+            best = score;
         }
-
-        println!("count      = {}", t.len);
-        // 平均值需要浮点除法，所以把整数显式转换成 `f64`。
-        println!("average    = {:.2}", sum as f64 / t.len as f64);
-        println!("best       = {}", best);
-        println!("worst      = {}", worst);
-        println!("pass_count = {}", pass_count);
+        if score < worst {
+            worst = score;
+        }
+        if score >= 60 {
+            pass_count += 1;
+        }
+        i += 1;
     }
+
+    println!("count      = {}", students.len());
+    // 平均值需要浮点除法，所以把整数显式转换成 `f64`。
+    println!("average    = {:.2}", sum as f64 / students.len() as f64);
+    println!("best       = {}", best);
+    println!("worst      = {}", worst);
+    println!("pass_count = {}", pass_count);
 }
 
 fn seed_sample(t: &mut StudentTable) -> bool {
